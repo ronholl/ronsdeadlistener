@@ -529,7 +529,7 @@ body{display:flex;justify-content:center}
     <div class="login-hero">
       <img src="favicon_tight_180.png" class="login-logo" alt="Ron's Deadhead Listener" loading="eager" decoding="sync" fetchpriority="high"/>
       <div class="login-title">Ron's Deadhead Listener</div>
-      <div class="login-sub">1965 – 1995 · <span id="login-show-count">—</span> Shows · <span id="login-version">V2.1.68</span></div>
+      <div class="login-sub">1965 – 1995 · <span id="login-show-count">—</span> Shows · <span id="login-version">V2.1.69</span></div>
     </div>
     
 
@@ -647,7 +647,7 @@ body{display:flex;justify-content:center}
     <img src="favicon_tight_180.png" class="hdr-logo" alt="logo" loading="eager" decoding="sync" fetchpriority="high"/>
     <div class="hdr-text">
       <div class="hdr-title">Ron's Deadhead Listener</div>
-          <div class="hdr-sub" style="color:rgba(200,168,75,.6)"><span id="hdr-year-range">1965 – 1995</span> · <span id="hdr-show-count">—</span> Shows · <span id="hdr-version" style="opacity:.45">V2.1.68</span></div>
+          <div class="hdr-sub" style="color:rgba(200,168,75,.6)"><span id="hdr-year-range">1965 – 1995</span> · <span id="hdr-show-count">—</span> Shows · <span id="hdr-version" style="opacity:.45">V2.1.69</span></div>
       <div class="hdr-st" id="hdrSt"></div>
     </div>
     <div class="hdr-user" id="hdrUser" onclick="switchUser()">
@@ -728,7 +728,7 @@ body{display:flex;justify-content:center}
 // ── CONFIG ────────────────────────────────────────────────────────
 const SHEET_ID   = '1Hl1iSUkBQbfjbzXpEl5DrpRZQhu_xnOfqgvgmoTMURk';
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzDkkn9PBWvmBFsjRpoj0-zzM3euaLQt23B64iWn8XO13I4eqeEiCEuB8Zwj0ohObwpMQ/exec';
-const APP_BUILD = '2.1.68';
+const APP_BUILD = '2.1.69';
 // Poster filename — place final_deadhead_poster_web.jpg in the same folder as index.html
 // Leave empty string to disable the poster feature entirely
 const POSTER_FILE = 'final_deadhead_poster_web.jpg';
@@ -6219,7 +6219,7 @@ function archivePlayableTracksFromMeta(meta){
   });
   const tracks=Object.values(byBase).filter(function(f){return !f.name.includes('64kb');});
   const sorted=(tracks.length?tracks:Object.values(byBase)).sort(function(a,b){return a.name.localeCompare(b.name);});
-  return stripLeadingNonSongTracks(sorted);
+  return dedupeSourceTracks(stripLeadingNonSongTracks(sorted));
 }
 function readArchiveSourceEntryForShow(show,archiveId){
   if(sourceCacheLimitFor(show)<=0){
@@ -6301,14 +6301,14 @@ function applyCachedArchiveSourceToShow(show,archiveId){
     const entry=found&&found.entry;
     if(!entry||!entry.tracks||!entry.tracks.length)return false;
     show.archiveId=id;
-    show.tracks=entry.tracks.slice();
-    show.setBreaks=(entry.setBreaks||[]).slice();
-    show.totalDur=entry.totalDur||show.tracks.reduce(function(s,t){return s+parseDurationSeconds(t.length);},0);
+    show.tracks=dedupeSourceTracks(entry.tracks);
+    show.setBreaks=dedupedSetBreaks(entry.tracks,entry.setBreaks);
+    show.totalDur=show.tracks.reduce(function(s,t){return s+parseDurationSeconds(t.length);},0);
     show.rating=entry.rating||0;
     show.numReviews=entry.reviews||0;
     show.isSoundboard=!!entry.sbd;
     show.recordings=mergeSourceRecords(show.recordings,[{id:id,rating:show.rating||0,reviews:show.numReviews||0,sbd:!!show.isSoundboard,restricted:false,cached:true}]);
-    const cachedSongs=sanitizeSongList(entry.songs&&entry.songs.length?entry.songs:deriveSetlistFromTracks(entry.tracks));
+    const cachedSongs=sanitizeSongList(show.tracks.length!==entry.tracks.length?deriveSetlistFromTracks(show.tracks):(entry.songs&&entry.songs.length?entry.songs:deriveSetlistFromTracks(show.tracks)));
     if(cachedSongs.length){
       show.songs=cachedSongs.slice();
       show.setlistCached=true;
@@ -6803,7 +6803,8 @@ function cleanTrackLabel(s){
     .replace(/^\d{1,2}\s*\/+\s*/,'')
     .replace(/^\d{1,2}\s*[-.)]\s*/,'')
     .replace(/^\/+\s*/,'')
-    .replace(/\s*->$/,'')
+    .replace(/\\/g,'')
+    .replace(/\s*(?:-+\s*>|[→⇒➜])\s*$/,'')
     .replace(/_/g,' ')
     .replace(/\s+/g,' ')
     .trim();
@@ -7017,7 +7018,7 @@ function applyRelistenSourceToShow(show,src,archiveId){
   });
   const deduped=dedupeSourceTracks(tracks);
   show.tracks=deduped;
-  show.setBreaks=setBreaks;
+  show.setBreaks=dedupedSetBreaks(tracks,setBreaks);
   show.totalDur=deduped.reduce(function(s,t){return s+parseDurationSeconds(t.length);},0);
   const songs=deduped.map(function(t){return (t.name||'').replace(/\s*->$/,'').trim();}).filter(function(s){return s.length>1&&!/^Track \d+$/i.test(s);});
   if(songs.length){
@@ -7088,6 +7089,13 @@ function preferTrackVersion(a,b){
   return a;
 }
 
+// Set boundaries must follow the filtered playback indices.
+function dedupedSetBreaks(tracks,breaks){
+  const count=dedupeSourceTracks(tracks).length;
+  return (breaks||[]).map(function(i){return dedupeSourceTracks((tracks||[]).slice(0,i)).length;})
+    .filter(function(i,pos,all){return i>0&&i<count&&all.indexOf(i)===pos;});
+}
+
 function dedupeSourceTracks(tracks){
   const out=[];
   (tracks||[]).forEach(function(t){
@@ -7096,7 +7104,7 @@ function dedupeSourceTracks(tracks){
     const p=out[out.length-1];
     const pKey=sourceTrackDedupeKey(p);
     const pDur=parseDurationSeconds(p&&p.length);
-    if(key&&pKey&&key===pKey&&(!dur||!pDur||Math.abs(dur-pDur)<=3)){
+    if(key&&pKey&&key===pKey&&dur>0&&pDur>0&&Math.abs(dur-pDur)<=1){
       out[out.length-1]=preferTrackVersion(p,t);
     }else{
       out.push(t);
